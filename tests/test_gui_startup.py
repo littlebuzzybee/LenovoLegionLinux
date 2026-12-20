@@ -182,13 +182,13 @@ class GuiStartupTest(unittest.TestCase):
             self.assertFalse(tab.entry_edits[8].fan_speed2_edit.isEnabled())
             self.assertIsNone(plot._speed(plot._rows()[0], 0, 1))  # One line for shared levels.
             self.assertIn("Fan 2: 3100 RPM", plot._point_tooltip(plot._rows()[0], 0, 0))
-            for index, minimum in ((8, 3), (9, 5)):
+            for index in (8, 9):
                 area = plot._bounds()
                 point = plot._position(plot._rows()[index], index, 0, plot._maximum(plot._rows()))
                 self.drag_point(plot, index, 0, point[0], area.bottom())
-                self.assertEqual(tab.entry_edits[index].fan_speed1_edit.text(), str(table1[minimum - 1]))
-                self.assertEqual(tab.entry_edits[index].fan_speed2_edit.text(), str(table2[minimum - 1]))
-            self.assertEqual(plot._speed(plot._rows()[9], 9, 0), 5)
+                self.assertEqual(tab.entry_edits[index].fan_speed1_edit.text(), "0")
+                self.assertEqual(tab.entry_edits[index].fan_speed2_edit.text(), "0")
+            self.assertEqual(plot._speed(plot._rows()[9], 9, 0), 0)
             controller.on_write_fan_curve_to_hw.assert_not_called()
         finally:
             tab.deleteLater()

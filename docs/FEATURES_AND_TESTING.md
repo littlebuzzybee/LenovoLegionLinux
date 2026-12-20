@@ -66,8 +66,9 @@ On `model_kwcn` (Legion Pro 5 16IRX8, BIOS KWCN54WW) `Fan_Set_Table` takes ten l
 indices 0-10, not percentages; `LENOVO_FAN_TABLE_DATA.FanTable_Data` maps level n to an
 RPM (fan 1 on the 16IRX8: 1700, 1900, 2100, 2300, 2500, 2900, 3400, 3700, 4400, 5400).
 The driver uses `FAN_SPEED_UNIT_LEVEL` (debugfs `u` = 5): hwmon pwm 0-255 maps to
-level `round(pwm * 10 / 255)`, a write below the per-point minimum 1,1,1,1,1,1,1,1,3,5
-returns `EOPNOTSUPP`, and an all-zero (never written) table is sent as 1..10.
+level `round(pwm * 10 / 255)`. The per-point lower bound is deliberately flat at
+0, so level 0 is accepted on every point and an all-zero (never written) table
+is sent as all zeros. Whether the EC treats level 0 as "fan off" is unverified.
 
 Test (custom power mode, `stress-ng` + `watch sensors` running):
 
@@ -77,7 +78,7 @@ echo 255 | sudo tee $H/pwm1_auto_point10_pwm   # level 10
 sudo cat /sys/kernel/debug/legion/fancurve      # WMI block: u = 5, speed1 = 10
 sensors                                         # fan 1 should reach FanTable_Data[9]
 echo 204 | sudo tee $H/pwm1_auto_point10_pwm   # level 8 -> FanTable_Data[7]
-echo 25  | sudo tee $H/pwm1_auto_point10_pwm   # EOPNOTSUPP: point 10 minimum is 5
+echo 0   | sudo tee $H/pwm1_auto_point10_pwm   # level 0 (fan off); EC behavior unverified
 ```
 
 Measured on a Legion Pro 5 16IRX8 (KWCN54WW), first from Windows with the same WMI calls and then
@@ -88,7 +89,8 @@ on Linux through this driver's hwmon interface: entering custom mode seeds an em
 to EC RAM F9F0..F9F9 (`ecmemoryram` offset 0x1F0) and ignores the FSTM/FSID/FSTL header, so the
 `Fan_Get_Table` readback and that block are the same bytes.
 The Python tools (`legion_cli`, `legion_gui`, `legiond` presets) map RPM to the nearest
-level and clamp to the per-point minimum; the per-level RPM ladders they use are not
+level and clamp to the per-point lower bound (currently 0 on every point); the per-level
+RPM ladders they use are not
 hardcoded but read at runtime from `fan1_level_rpm_table`/`fan2_level_rpm_table` on
 the platform device, which the driver fills from the firmware's
 `LENOVO_FAN_TABLE_DATA` WMI data block for the current power mode:
@@ -658,8 +660,8 @@ Hardware regression check (on AC; do not run thermal stress unattended):
 Offline regression tests: `./tests/test_python_unit.sh` exercises RPM,
 zero-RPM and independent fan/temperature edits through a temporary EC3
 sysfs fixture and the offscreen GUI, without writing to hardware. It also
-runs the WMI level tests: zero-RPM requests there must clamp to the driver's
-per-point minimum rather than produce a rejected level-0 write.
+runs the WMI level tests: zero-RPM requests there now map to level 0 instead of
+being clamped up to the former per-point minimum.
 
 ## LOQ 15IAX9 (83GS, NECN)
 

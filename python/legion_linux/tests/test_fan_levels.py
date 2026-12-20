@@ -95,9 +95,9 @@ class RpmToLevelTest(unittest.TestCase):
     def test_between_levels_rounds_to_nearest(self):
         self.assertEqual(legion.fan_rpm_to_level(2000, 1, FAN1_LADDER), 2)
 
-    def test_zero_resolves_to_point_minimum(self):
-        self.assertEqual(legion.fan_rpm_to_level(0, 1, FAN1_LADDER), 1)
-        self.assertEqual(legion.fan_rpm_to_level(0, 10, FAN1_LADDER), 5)
+    def test_zero_resolves_to_level_zero(self):
+        self.assertEqual(legion.fan_rpm_to_level(0, 1, FAN1_LADDER), 0)
+        self.assertEqual(legion.fan_rpm_to_level(0, 10, FAN1_LADDER), 0)
 
     def test_nonpositive_rpm_respects_each_point_minimum(self):
         for point_id, minimum in enumerate(legion.LEVEL_POINT_MIN, start=1):
@@ -105,14 +105,13 @@ class RpmToLevelTest(unittest.TestCase):
                 with self.subTest(point_id=point_id, rpm=rpm):
                     self.assertEqual(legion.fan_rpm_to_level(rpm, point_id, FAN1_LADDER), minimum)
 
-    def test_point_minimum_clamps_low_levels(self):
-        # level 1 would be the nearest for 1800 rpm, but point 9 needs >= 3
-        self.assertEqual(legion.fan_rpm_to_level(1800, 9, FAN1_LADDER), 3)
-        self.assertEqual(legion.fan_rpm_to_level(1800, 10, FAN1_LADDER), 5)
+    def test_no_point_minimum_clamps_low_levels(self):
+        # The lower bound is flat at zero, so 1800 rpm stays at the nearest level.
+        self.assertEqual(legion.fan_rpm_to_level(1800, 9, FAN1_LADDER), 1)
+        self.assertEqual(legion.fan_rpm_to_level(1800, 10, FAN1_LADDER), 1)
 
-    def test_short_ladder_cannot_reach_point_minimum(self):
-        with self.assertRaises(ValueError):
-            legion.fan_rpm_to_level(0, 10, FAN1_LADDER[:2])
+    def test_short_ladder_with_zero_rpm_returns_level_zero(self):
+        self.assertEqual(legion.fan_rpm_to_level(0, 10, FAN1_LADDER[:2]), 0)
 
     def test_nonfinite_speed_is_rejected(self):
         for rpm in (float("nan"), float("inf"), -float("inf")):
@@ -276,7 +275,7 @@ class FanCurveIOLevelTest(unittest.TestCase):
             write_file.assert_called_once_with(mock.ANY, 230)  # level 9
         with mock.patch.object(io, "_write_file") as write_file:
             io.set_fan_2_speed_rpm(10, 0)
-            write_file.assert_called_once_with(mock.ANY, 128)  # level 5 (point minimum)
+            write_file.assert_called_once_with(mock.ANY, 0)  # level 0
 
     def test_get_fan_speed_rpm_reports_nominal_rpm(self):
         io = self.make_io(

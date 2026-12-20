@@ -5465,21 +5465,21 @@ enum fan_speed_unit {
 	 * Index 1..MAX_FAN_LEVEL into the firmware's per-level RPM table
 	 * (WMI data block LENOVO_FAN_TABLE_DATA.FanTable_Data), the unit
 	 * Lenovo Legion Toolkit uses for Fan_Set_Table on Legion Zone v3
-	 * firmware (e.g. KWCN54WW). The driver never sends index 0, see
+	 * firmware (e.g. KWCN54WW). Level 0 is permitted; see
 	 * fancurve_level_min. A valid level can itself map to zero RPM.
 	 */
 	FAN_SPEED_UNIT_LEVEL = 5,
 };
 
 /*
- * Lowest level Lenovo Legion Toolkit sends per curve point on Legion Zone
- * v3 firmware (GodModeControllerV2 GetMinimumFanTableAsync): level 0 is
- * never sent and the last two points stay at or above 3 and 5. The EC
- * does not range-check the table itself, so this is a safety policy,
- * not a firmware limit.
+ * Per-point lower bound. Kept as an array so writes are still range-checked
+ * against non-negative levels, but deliberately flat at zero: level 0 is
+ * allowed on every point, including the last two. The EC does not
+ * range-check the table itself; using 0 at high temperatures is unverified
+ * and can stop the fans under load.
  */
-static const u8 fancurve_level_min[MAXFANCURVESIZE] = { 1, 1, 1, 1, 1,
-							1, 1, 1, 3, 5 };
+static const u8 fancurve_level_min[MAXFANCURVESIZE] = { 0, 0, 0, 0, 0,
+							0, 0, 0, 0, 0 };
 
 struct fancurve_point {
 	// rpm1 devided by 100
@@ -6880,8 +6880,8 @@ static int fantable_ensure(struct legion_private *priv)
  * Make a level table safe to send. Fan_Get_Table returns ten zeros until
  * something has written the table (EC RAM untouched since boot), and an
  * older driver may have left percent-unit values above MAX_FAN_LEVEL
- * behind. Unset points get Legion Toolkit's default curve (1..10), the
- * rest is pulled inside [fancurve_level_min, MAX_FAN_LEVEL].
+ * behind. Every point is pulled inside [fancurve_level_min, MAX_FAN_LEVEL];
+ * zeros stay zero (level 0 is now allowed on every point).
  */
 static void fancurve_level_table_sanitize(u8 speeds[MAXFANCURVESIZE])
 {
@@ -6890,8 +6890,6 @@ static void fancurve_level_table_sanitize(u8 speeds[MAXFANCURVESIZE])
 	for (i = 0; i < MAXFANCURVESIZE; i++) {
 		u8 fixed = speeds[i];
 
-		if (fixed == 0)
-			fixed = i + 1;
 		fixed = clamp_t(u8, fixed, fancurve_level_min[i],
 				MAX_FAN_LEVEL);
 		if (fixed != speeds[i]) {

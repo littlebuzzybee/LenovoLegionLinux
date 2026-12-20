@@ -868,9 +868,9 @@ class LenovoLegionLaptopSupportService(SystemDServiceFeature):
 # values always match the current power mode.
 FAN_LEVEL_RPM_TABLE_FILES = ("fan1_level_rpm_table", "fan2_level_rpm_table")
 FANCURVE_SPEED_UNIT_FILE = "fancurve_speed_unit"
-# Lowest level allowed by the kernel's safety policy per curve point
-# (the kernel module rejects anything below with EOPNOTSUPP).
-LEVEL_POINT_MIN = [1, 1, 1, 1, 1, 1, 1, 1, 3, 5]
+# Lower bound per curve point. Kept so RPM/level writes are still checked for
+# non-negative values, but flat at zero: level 0 is allowed on every point.
+LEVEL_POINT_MIN = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 MAX_FAN_LEVEL = 10
 # Temperature bounds enforced by the kernel's fancurve_is_valid_{min,max}_temp.
 FANCURVE_MAX_TEMP_C = 127
@@ -937,16 +937,19 @@ def fan_rpm_to_level(rpm, point_id, table):
     """Nearest level for an RPM value, clamped to the point's minimum and MAX_FAN_LEVEL.
 
     An RPM exactly between two levels resolves to the lower (quieter) one.
-    Even a zero-RPM request must respect the point minimum: the kernel
-    rejects level 0. Native RPM curves do not use this conversion.
+    Level 0 (0 RPM) is a regular candidate, so a zero or very low RPM request
+    maps to level 0 instead of level 1. Native RPM curves do not use this
+    conversion.
     """
     if not isfinite(rpm):
         raise ValueError("Fan speed must be finite")
-    if not table or len(table) < LEVEL_POINT_MIN[point_id - 1]:
-        raise ValueError("Firmware RPM ladder does not cover this point's minimum level")
-    rpm = max(table[0], min(table[-1], rpm))
-    level = 1 + min(range(len(table)), key=lambda i: abs(table[i] - rpm))
-    return max(LEVEL_POINT_MIN[point_id - 1], min(MAX_FAN_LEVEL, level))
+    minimum = LEVEL_POINT_MIN[point_id - 1]
+    if not table or rpm <= 0:
+        return minimum
+    rpm = min(table[-1], rpm)
+    candidates = [0] + table
+    level = min(range(len(candidates)), key=lambda i: abs(candidates[i] - rpm))
+    return max(minimum, min(MAX_FAN_LEVEL, level))
 
 
 def fan_level_to_rpm(level, table):

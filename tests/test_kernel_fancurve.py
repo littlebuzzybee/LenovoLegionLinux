@@ -48,6 +48,8 @@ typedef unsigned short umode_t;
 #define dev_info(...) ((void)0)
 #define sysfs_emit sprintf
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define min_t(type, a, b) ((type)min((type)(a), (type)(b)))
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
 #define clamp_t(type, value, low, high) ((type)((value) < (low) ? (low) : ((value) > (high) ? (high) : (value))))
 #define __packed __attribute__((packed))
 #define U8_MAX UINT8_MAX
@@ -202,6 +204,7 @@ static void ecram_write(struct ecram *ram, u16 offset, u8 value) {
             "fantable_row_to_ladder",
             "fancurve_level_table_sanitize",
             "wmi_sfan_uses_thermal_mode",
+            "wmi_fancurve_default_cap",
             "wmi_read_powermode",
             "read_fan_control_mode",
             "wmi_fancurve_mode",
@@ -332,8 +335,8 @@ int main(void) {
         assert(fancurve_write_allowed(&model_lpcn) == 0);
         assert(wmi_write_fancurve_custom(&priv, &percent_bytes) == 0);
         assert(wmi_calls == calls + 1);
-        /* A stale percent byte is clamped into the level range. */
-        assert(last_payload[6] == MAX_FAN_LEVEL && last_payload[0x18] == MAXFANCURVESIZE);
+        /* A stale percent byte is clamped; unset points stay at level 0. */
+        assert(last_payload[6] == MAX_FAN_LEVEL && last_payload[0x18] == 0);
         allow_unvalidated_fancurve = false;
         wmi_calls = calls;
         memset(last_payload, 0, sizeof(last_payload));
@@ -685,7 +688,7 @@ int main(void) {
     thermal_mode = LEGION_WMI_POWERMODE_CUSTOM;
     assert(wmi_write_fancurve_custom(&priv, &requested) == 0);
     assert(wmi_calls == 1 && last_payload[0] == LEGION_WMI_POWERMODE_CUSTOM);
-    assert(last_payload[6] == 2 && last_payload[0x18] == fancurve_level_min[9]);
+    assert(last_payload[6] == 2 && last_payload[0x18] == 2);
     /* Saved SmartFanMode may still say custom while GZ44 is extreme. */
     thermal_mode = LEGION_WMI_POWERMODE_MAX_POWER;
     assert(power_mode == LEGION_WMI_POWERMODE_CUSTOM);
@@ -1064,6 +1067,9 @@ int main(void) {
                     # functions into userspace gcc surfaces int/size_t comparisons
                     # that are safe because the operands are validated first.
                     "-Wno-sign-compare",
+                    # kbuild accepts the aligned packed members used to fill the
+                    # fan-table payload; userspace gcc warns about the addresses.
+                    "-Wno-address-of-packed-member",
                     str(path),
                     "-o",
                     str(binary),
